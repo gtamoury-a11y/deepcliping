@@ -283,3 +283,4 @@ st.markdown(
     "<center><span class='small'>DeepCliping AI · Create. Clip. Share.</span></center>",
     unsafe_allow_html=True
 )
+
