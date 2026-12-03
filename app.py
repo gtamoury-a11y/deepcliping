@@ -7,7 +7,7 @@ import glob
 from urllib.parse import urlparse
 
 st.set_page_config(
-    page_title="DeepCliping AI",
+    page_title="AI Video Clipping Tool | DeepCliping AI",
     page_icon="🎬",
     layout="wide"
 )
