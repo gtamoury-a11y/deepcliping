@@ -1,12 +1,12 @@
 
 import streamlit as st
+import yt_dlp
 import subprocess
 import tempfile
 import os
-import glob
-import sys
+import json
+import math
 from pathlib import Path
-from urllib.parse import urlparse
 
 st.set_page_config(
     page_title="DeepCliping AI",
@@ -14,241 +14,272 @@ st.set_page_config(
     layout="wide"
 )
 
+# ---------- DESIGN ----------
 st.markdown("""
 <style>
 .stApp {
-    background: #080b16;
-    color: white;
-}
-h1, h2, h3, p, label {
-    color: white !important;
+    background: radial-gradient(circle at top left, #211044 0%, #090b18 45%, #070914 100%);
+    color: #ffffff;
 }
 .block-container {
-    max-width: 1100px;
+    max-width: 1200px;
     padding-top: 2rem;
 }
-div.stButton > button,
-div.stDownloadButton > button {
-    background: linear-gradient(90deg,#813fff,#287bff);
+.hero {
+    padding: 32px;
+    border: 1px solid #49317b;
+    border-radius: 22px;
+    background: linear-gradient(120deg, #21113f, #101b3b);
+    margin-bottom: 25px;
+}
+.hero h1 {
+    font-size: 42px;
+    margin: 0;
+    background: linear-gradient(90deg, #c084fc, #60a5fa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.hero p { color: #c4b5fd; font-size: 17px; }
+.stButton button {
+    background: linear-gradient(90deg, #9333ea, #2563eb);
     color: white;
     border: 0;
     border-radius: 10px;
-    min-height: 45px;
+    padding: 10px 22px;
     font-weight: bold;
 }
-.stTextInput input {
-    background: #171b30;
+.stDownloadButton button {
+    background: #202b50;
     color: white;
+    border: 1px solid #6750a4;
+    border-radius: 9px;
+}
+div[data-testid="stTextInput"] input {
+    background: #11162b;
+    color: white;
+    border: 1px solid #554080;
+}
+.panel {
+    background: #11162b;
+    border: 1px solid #302650;
+    padding: 18px;
+    border-radius: 15px;
+}
+.small {
+    color: #a5a5c7;
+    font-size: 13px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-st.title("🎬 DeepCliping AI")
-st.subheader("Turn YouTube Videos Into Short Clips")
-st.write("Paste a YouTube link and automatically create short videos.")
+st.markdown("""
+<div class="hero">
+    <h1>🎬 DeepCliping AI</h1>
+    <p>Turn long videos into vertical short clips — faster and easier.</p>
+    <span>AI clipping workspace · Shorts · Reels · YouTube</span>
+</div>
+""", unsafe_allow_html=True)
 
-st.markdown("---")
+# ---------- HELPERS ----------
+def run_command(command):
+    result = subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr[-2500:])
+    return result.stdout.strip()
 
-youtube_url = st.text_input(
-    "🔗 Paste YouTube Video Link",
-    placeholder="https://www.youtube.com/watch?v=..."
-)
 
-col1, col2 = st.columns(2)
+def get_duration(video_path):
+    output = run_command([
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(video_path)
+    ])
+    return float(output)
 
-with col1:
-    clip_duration = st.selectbox(
-        "Clip Duration",
-        [15, 30, 45, 60, 90],
-        index=1
+
+def download_youtube(url, folder):
+    output_template = str(Path(folder) / "source.%(ext)s")
+
+    options = {
+        "format": "best[ext=mp4]/best",
+        "outtmpl": output_template,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "merge_output_format": "mp4",
+    }
+
+    with yt_dlp.YoutubeDL(options) as ydl:
+        ydl.download([url])
+
+    files = [
+        p for p in Path(folder).glob("source.*")
+        if p.is_file() and p.suffix.lower() not in [".part", ".ytdl"]
+    ]
+
+    if not files:
+        raise RuntimeError("Video download nahi ho paya. YouTube ne request block ki ho sakti hai.")
+
+    return files[0]
+
+
+def make_clips(video_path, folder, clip_length, aspect):
+    duration = get_duration(video_path)
+    total_clips = math.ceil(duration / clip_length)
+    clips = []
+
+    if aspect == "9:16 Shorts":
+        size_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+    elif aspect == "1:1 Square":
+        size_filter = "scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080"
+    else:
+        size_filter = "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080"
+
+    for index in range(total_clips):
+        start = index * clip_length
+        length = min(clip_length, duration - start)
+
+        if length < 3:
+            continue
+
+        output = Path(folder) / f"clip_{index + 1}.mp4"
+
+        run_command([
+            "ffmpeg", "-y",
+            "-ss", str(start),
+            "-i", str(video_path),
+            "-t", str(length),
+            "-vf", size_filter,
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "23",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-movflags", "+faststart",
+            str(output)
+        ])
+
+        clips.append({
+            "name": f"Clip {index + 1}",
+            "start": start,
+            "duration": length,
+            "data": output.read_bytes()
+        })
+
+    return clips
+
+
+# ---------- MAIN UI ----------
+left, right = st.columns([1.5, 1])
+
+with left:
+    st.markdown("### 🚀 Create your clips")
+    source_type = st.radio(
+        "Video source",
+        ["YouTube link", "Upload video"],
+        horizontal=True
     )
 
-with col2:
-    video_format = st.selectbox(
-        "Video Format",
-        ["9:16 Vertical Shorts", "16:9 Landscape"]
-    )
+    youtube_url = ""
+    uploaded_video = None
 
-generate = st.button(
-    "⚡ Generate My Clips",
-    use_container_width=True
-)
-
-if generate:
-    if not youtube_url.strip():
-        st.error("Please paste a YouTube link.")
-        st.stop()
-
-    parsed = urlparse(youtube_url.strip())
-    host = (parsed.hostname or "").lower()
-
-    valid_host = (
-        host == "youtu.be"
-        or host == "youtube.com"
-        or host.endswith(".youtube.com")
-    )
-
-    if parsed.scheme not in ("http", "https") or not valid_host:
-        st.error("Please enter a valid YouTube URL.")
-        st.stop()
-
-    try:
-        with st.spinner("Downloading and preparing your video..."):
-
-            with tempfile.TemporaryDirectory() as temp_dir:
-
-                output_template = os.path.join(
-                    temp_dir, "video.%(ext)s"
-                )
-
-                download = subprocess.run(
-                    [
-                        sys.executable, "-m", "yt_dlp",
-                        "--no-playlist",
-                        "-f", "bestvideo*+bestaudio/best",
-                        "--merge-output-format", "mp4",
-                        "-o", output_template,
-                        youtube_url.strip()
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=1800
-                )
-
-                if download.returncode != 0:
-                    raise Exception(
-                        download.stderr[-2000:]
-                        or "YouTube video could not be downloaded."
-                    )
-
-                files = glob.glob(
-                    os.path.join(temp_dir, "video.*")
-                )
-
-                if not files:
-                    raise Exception("Downloaded video not found.")
-
-                input_path = files[0]
-
-        with tempfile.TemporaryDirectory() as clip_dir:
-            # Downloaded video is copied into the clip workspace.
-            import shutil
-            local_video = os.path.join(clip_dir, "input.mp4")
-            shutil.copy2(input_path, local_video)
-
-            probe = subprocess.run(
-                [
-                    "ffprobe", "-v", "error",
-                    "-show_entries", "format=duration",
-                    "-of", "default=noprint_wrappers=1:nokey=1",
-                    local_video
-                ],
-                capture_output=True,
-                text=True
-            )
-
-            if probe.returncode != 0:
-                raise Exception("Could not read video duration.")
-
-            total_duration = float(probe.stdout.strip())
-
-            if video_format.startswith("9:16"):
-                width, height = 720, 1280
-            else:
-                width, height = 1280, 720
-
-            video_filter = (
-                f"scale={width}:{height}:"
-                "force_original_aspect_ratio=increase,"
-                f"crop={width}:{height}"
-            )
-
-            clips = []
-            start = 0
-            number = 1
-            total_clips = int(
-                (total_duration + clip_duration - 1) // clip_duration
-            )
-
-            progress = st.progress(0)
-            status = st.empty()
-
-            while start < total_duration:
-                length = min(
-                    clip_duration,
-                    total_duration - start
-                )
-
-                if length < 1:
-                    break
-
-                output_path = os.path.join(
-                    clip_dir, f"clip_{number}.mp4"
-                )
-
-                status.write(f"Creating clip {number} of {total_clips}...")
-
-                result = subprocess.run(
-                    [
-                        "ffmpeg", "-y",
-                        "-ss", str(start),
-                        "-i", local_video,
-                        "-t", str(length),
-                        "-vf", video_filter,
-                        "-c:v", "libx264",
-                        "-preset", "veryfast",
-                        "-crf", "23",
-                        "-c:a", "aac",
-                        "-pix_fmt", "yuv420p",
-                        "-movflags", "+faststart",
-                        output_path
-                    ],
-                    capture_output=True,
-                    text=True
-                )
-
-                if result.returncode != 0:
-                    raise Exception(result.stderr[-1500:])
-
-                with open(output_path, "rb") as f:
-                    clips.append({
-                        "name": f"DeepCliping_Clip_{number}.mp4",
-                        "data": f.read()
-                    })
-
-                number += 1
-                start += clip_duration
-                progress.progress(
-                    min(start / total_duration, 1.0)
-                )
-
-            status.empty()
-            progress.empty()
-
-            st.session_state["clips"] = clips
-
-        st.success("Your clips are ready!")
-
-    except subprocess.TimeoutExpired:
-        st.error("Video processing took too long. Try a shorter video.")
-    except Exception as e:
-        st.error(f"Something went wrong: {e}")
-
-if st.session_state.get("clips"):
-    st.markdown("---")
-    st.header("🎉 Your Clips Are Ready!")
-
-    for i, clip in enumerate(st.session_state["clips"]):
-        st.subheader(f"🎬 Clip {i + 1}")
-        st.video(clip["data"])
-
-        st.download_button(
-            "⬇️ Download Clip",
-            data=clip["data"],
-            file_name=clip["name"],
-            mime="video/mp4",
-            key=f"download_{i}"
+    if source_type == "YouTube link":
+        youtube_url = st.text_input(
+            "Paste YouTube video URL",
+            placeholder="https://www.youtube.com/watch?v=..."
+        )
+    else:
+        uploaded_video = st.file_uploader(
+            "Upload your video",
+            type=["mp4", "mov", "mkv", "webm"]
         )
 
+with right:
+    st.markdown("### ⚙️ Clip settings")
+    aspect = st.selectbox(
+        "Video format",
+        ["9:16 Shorts", "16:9 Landscape", "1:1 Square"]
+    )
+    clip_length = st.slider(
+        "Clip length (seconds)",
+        min_value=15,
+        max_value=60,
+        value=30,
+        step=5
+    )
+
+st.markdown("""
+<div class="panel">
+<b>✨ Auto Clip Mode</b><br>
+<span class="small">
+This starter version divides the video into short sections.
+It does not yet identify viral moments using AI.
+</span>
+</div>
+""", unsafe_allow_html=True)
+
+if st.button("✨ Generate Clips", use_container_width=True):
+    if source_type == "YouTube link" and not youtube_url.strip():
+        st.error("Pehle YouTube link paste karein.")
+    elif source_type == "Upload video" and uploaded_video is None:
+        st.error("Pehle video upload karein.")
+    else:
+        try:
+            with st.spinner("Video process ho raha hai... Please wait."):
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    if source_type == "YouTube link":
+                        video_path = download_youtube(youtube_url.strip(), temp_dir)
+                    else:
+                        video_path = Path(temp_dir) / "uploaded_video.mp4"
+                        video_path.write_bytes(uploaded_video.getvalue())
+
+                    clips = make_clips(
+                        video_path,
+                        temp_dir,
+                        clip_length,
+                        aspect
+                    )
+
+                    st.session_state["deepcliping_clips"] = clips
+
+            st.success(f"{len(clips)} clips ready!")
+        except Exception as error:
+            st.error("Video process nahi ho paya.")
+            st.code(str(error))
+
+# ---------- RESULTS ----------
+clips = st.session_state.get("deepcliping_clips", [])
+
+if clips:
+    st.markdown("---")
+    st.markdown("## 🎞️ Your generated clips")
+    st.caption(f"{len(clips)} clips created · Download each clip separately")
+
+    for clip in clips:
+        with st.container(border=True):
+            st.markdown(f"### {clip['name']}")
+            st.caption(
+                f"Start: {clip['start']} sec · "
+                f"Duration: {round(clip['duration'])} sec"
+            )
+
+            st.video(clip["data"])
+            st.download_button(
+                label=f"⬇️ Download {clip['name']}",
+                data=clip["data"],
+                file_name=f"deepcliping_{clip['name'].lower().replace(' ', '_')}.mp4",
+                mime="video/mp4",
+                key=f"download_{clip['name']}"
+            )
+
 st.markdown("---")
-st.caption("DeepCliping AI | Create. Clip. Share.")
+st.markdown(
+    "<center><span class='small'>DeepCliping AI · Create. Clip. Share.</span></center>",
+    unsafe_allow_html=True
+)
