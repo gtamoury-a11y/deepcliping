@@ -3,8 +3,6 @@ import streamlit as st
 import yt_dlp
 import subprocess
 import tempfile
-import os
-import json
 import math
 from pathlib import Path
 
@@ -14,7 +12,6 @@ st.set_page_config(
     layout="wide"
 )
 
-# ---------- DESIGN ----------
 st.markdown("""
 <style>
 .stApp {
@@ -80,7 +77,7 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# ---------- HELPERS ----------
+
 def run_command(command):
     result = subprocess.run(
         command,
@@ -107,7 +104,7 @@ def download_youtube(url, folder):
     output_template = str(Path(folder) / "source.%(ext)s")
 
     options = {
-        "format": "best[ext=mp4]/best",
+        "format": "bestvideo*+bestaudio/best",
         "outtmpl": output_template,
         "noplaylist": True,
         "quiet": True,
@@ -124,7 +121,9 @@ def download_youtube(url, folder):
     ]
 
     if not files:
-        raise RuntimeError("Video download nahi ho paya. YouTube ne request block ki ho sakti hai.")
+        raise RuntimeError(
+            "Video download nahi ho paya. YouTube ne request block ki ho sakti hai."
+        )
 
     return files[0]
 
@@ -175,11 +174,11 @@ def make_clips(video_path, folder, clip_length, aspect):
     return clips
 
 
-# ---------- MAIN UI ----------
 left, right = st.columns([1.5, 1])
 
 with left:
     st.markdown("### 🚀 Create your clips")
+
     source_type = st.radio(
         "Video source",
         ["YouTube link", "Upload video"],
@@ -202,10 +201,12 @@ with left:
 
 with right:
     st.markdown("### ⚙️ Clip settings")
+
     aspect = st.selectbox(
         "Video format",
         ["9:16 Shorts", "16:9 Landscape", "1:1 Square"]
     )
+
     clip_length = st.slider(
         "Clip length (seconds)",
         min_value=15,
@@ -218,23 +219,32 @@ st.markdown("""
 <div class="panel">
 <b>✨ Auto Clip Mode</b><br>
 <span class="small">
-This starter version divides the video into short sections.
+This version divides the video into short sections.
 It does not yet identify viral moments using AI.
 </span>
 </div>
 """, unsafe_allow_html=True)
 
+
 if st.button("✨ Generate Clips", use_container_width=True):
+
     if source_type == "YouTube link" and not youtube_url.strip():
         st.error("Pehle YouTube link paste karein.")
+
     elif source_type == "Upload video" and uploaded_video is None:
         st.error("Pehle video upload karein.")
+
     else:
         try:
             with st.spinner("Video process ho raha hai... Please wait."):
+
                 with tempfile.TemporaryDirectory() as temp_dir:
+
                     if source_type == "YouTube link":
-                        video_path = download_youtube(youtube_url.strip(), temp_dir)
+                        video_path = download_youtube(
+                            youtube_url.strip(),
+                            temp_dir
+                        )
                     else:
                         video_path = Path(temp_dir) / "uploaded_video.mp4"
                         video_path.write_bytes(uploaded_video.getvalue())
@@ -249,27 +259,32 @@ if st.button("✨ Generate Clips", use_container_width=True):
                     st.session_state["deepcliping_clips"] = clips
 
             st.success(f"{len(clips)} clips ready!")
+
         except Exception as error:
             st.error("Video process nahi ho paya.")
             st.code(str(error))
 
-# ---------- RESULTS ----------
+
 clips = st.session_state.get("deepcliping_clips", [])
 
 if clips:
     st.markdown("---")
     st.markdown("## 🎞️ Your generated clips")
-    st.caption(f"{len(clips)} clips created · Download each clip separately")
+    st.caption(
+        f"{len(clips)} clips created · Download each clip separately"
+    )
 
     for clip in clips:
         with st.container(border=True):
             st.markdown(f"### {clip['name']}")
+
             st.caption(
                 f"Start: {clip['start']} sec · "
                 f"Duration: {round(clip['duration'])} sec"
             )
 
             st.video(clip["data"])
+
             st.download_button(
                 label=f"⬇️ Download {clip['name']}",
                 data=clip["data"],
@@ -283,4 +298,3 @@ st.markdown(
     "<center><span class='small'>DeepCliping AI · Create. Clip. Share.</span></center>",
     unsafe_allow_html=True
 )
-
