@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080914">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Deep Ai">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="icon" href="./icon-192.png">
+  <title>Deep Ai</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;
+    padding:24px;background:radial-gradient(circle at 15% 10%,#35105f,transparent 38%),
+    radial-gradient(circle at 90% 20%,#082c61,transparent 35%),#080914;color:#f7f5ff;
+    font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+    main{width:min(100%,440px);text-align:center;padding:30px 24px;border:1px solid #514080;
+    border-radius:26px;background:#111326e8;box-shadow:0 18px 60px #0008}
+    img{width:160px;height:160px;border-radius:30px;object-fit:cover;box-shadow:0 0 35px #6f2cff55}
+    h1{margin:20px 0 8px;font-size:32px}p{color:#c3c0d9;line-height:1.55}
+    a,button{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;
+    background:linear-gradient(100deg,#792cff,#087bdb);color:white;text-decoration:none;font-weight:700;font-size:16px}
+    button{cursor:pointer}#install{display:none}.hint{font-size:13px;color:#a9a6c3;margin-top:20px}
+  </style>
+</head>
+<body>
+<main>
+  <img src="./icon-512.png" alt="Deep Ai app icon">
+  <h1>Deep Ai</h1>
+  <p>Your video clipping workspace. Open DeepCliping AI and create short clips.</p>
+  <a href="https://deepcliping.streamlit.app/">Open DeepCliping AI</a>
+  <button id="install">Install Deep Ai</button>
+  <p class="hint">Android: use the Install button or Chrome menu → Install app / Add to Home screen.<br>
+  iPhone: open this page in Safari → Share → Add to Home Screen.</p>
+</main>
+<script>
+let installPrompt;
+const installButton = document.getElementById('install');
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  installButton.style.display = 'block';
+});
+installButton.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  installButton.style.display = 'none';
+});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
